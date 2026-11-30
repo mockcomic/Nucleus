@@ -495,6 +495,22 @@ test('downloadUpdate follows redirects only back to the update hosts over https'
     fetch: async () => fakeDownload([body], true, 200, 'https://github.com/mockcomic/Nucleus/releases/download/v1.2.0/f.exe')
   });
   assert.equal(r.ok, true);
+  // ... and so is one that lands on either release-asset CDN host. GitHub
+  // moved release redirects from objects- to release-assets.githubusercontent.com;
+  // a FINAL_URL_HOSTS list that dropped the new one silently made every
+  // release browse-only (Nov 2026 incident: the app could only open the page).
+  for (const cdn of [
+    'https://objects.githubusercontent.com/objects/1/f.exe',
+    'https://release-assets.githubusercontent.com/github-production-release-asset/1/f.exe?tok=a'
+  ]) {
+    upd._reset();
+    const dir2 = tmpDir();
+    const rr = await upd.downloadUpdate({
+      asset: dlAsset(body), authenticated: true, destDir: dir2,
+      fetch: async () => fakeDownload([body], true, 200, cdn)
+    });
+    assert.equal(rr.ok, true, cdn);
+  }
 });
 
 test('downloadUpdate refuses an asset with no digest to match (no unsigned fallback)', async () => {
@@ -642,6 +658,39 @@ test('a release with a valid signed manifest is authenticated and pins its diges
   assert.equal(s.info.authReason, null);
   const exe = s.info.assets.find((a) => a.name === 'Nucleus-1.2.0-b1-setup.exe');
   assert.equal(exe.sha256, 'b'.repeat(64));          // the MANIFEST digest is the authority
+});
+
+test('a manifest whose fetch lands on the release-assets CDN still authenticates', async () => {
+  // GitHub moved release-asset redirects from objects- to
+  // release-assets.githubusercontent.com. The asset URLs stay pinned by
+  // ASSET_URL_RE, but the POST-REDIRECT host must pass FINAL_URL_HOSTS in
+  // fetchAssetBytes — a list missing the new CDN silently made every
+  // release browse-only (Nov 2026 incident: the app could only open the page).
+  upd._reset();
+  const setup = signManifest(manifestFor({
+    assets: [{ name: 'Nucleus-1.2.0-b1-setup.exe', sha256: 'b'.repeat(64), size: 10 }]
+  }));
+  const dl = (n) => 'https://github.com/mockcomic/Nucleus/releases/download/v1.2.0/' + n;
+  const rel = ghRelease({
+    assets: [
+      ghRelease().assets[0],
+      { name: 'update-manifest.json', size: 200, browser_download_url: dl('update-manifest.json') },
+      { name: 'update-manifest.json.sig', size: 88, browser_download_url: dl('update-manifest.json.sig') }
+    ]
+  });
+  const onCdn = (buf) => Object.assign(fakeResponse(buf), { url: 'https://release-assets.githubusercontent.com/github-production-release-asset/1/f?tok=a' });
+  await upd.check({
+    fetch: fetchRouter([
+      { on: /api\.github\.com/, res: fakeResponse(rel) },
+      { on: /update-manifest\.json$/, res: onCdn(setup.bytes) },
+      { on: /\.sig$/, res: onCdn(setup.sig.toString('base64')) }
+    ]),
+    appVersion: '1.0.0', appPublishMs: Date.parse('2020-01-01'), now: () => 4,
+    verifyKeyPem: kp.publicKey.export({ type: 'spki', format: 'pem' })
+  });
+  const s = upd.snapshot('1.0.0', Date.parse('2020-01-01'));
+  assert.equal(s.info.authReason, null, s.info.authReason);
+  assert.equal(s.info.authenticated, true, 'a manifest fetched off the new CDN still authenticates');
 });
 
 test('a tampered manifest makes the release browse-only (fail-safe), never an error and never verified', async () => {

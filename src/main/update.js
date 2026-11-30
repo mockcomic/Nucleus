@@ -68,12 +68,15 @@ const SHA256_RE = /^[a-f0-9]{64}$/;
    URL carry the same character budget as TAG_RE, so a redirect target can
    never smuggle path syntax. Redirects may only land back on these hosts
    (FINAL_URL_HOSTS): a 302 to a stranger host or plain http is a trust
-   downgrade even before the checksum. */
+   downgrade even before the checksum. NOTE: GitHub moved release-asset
+   redirects from objects.githubusercontent.com to
+   release-assets.githubusercontent.com; both stay listed so a response
+   that still lands on the old CDN keeps working. */
 const ASSET_URL_RE = new RegExp(
   '^(?:https://github\\.com/' + REPO + '/releases/download/[\\w.\\-+%]{1,120}/[\\w.\\-+%]{1,120}' +
   '|https://objects\\.githubusercontent\\.com/[^\\s]+)$'
 );
-const FINAL_URL_HOSTS = ['github.com', 'objects.githubusercontent.com'];
+const FINAL_URL_HOSTS = ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
 
 /* ------------------------------ fetch policy ------------------------------ */
 
