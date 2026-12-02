@@ -38,7 +38,7 @@
   "build": {
     "appId": "local.nucleus",
     "productName": "Nucleus",
-    "buildNumber": "8",
+    "buildNumber": "9",
     "directories": {
       "output": "dist"
     },
